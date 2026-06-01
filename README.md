@@ -17,6 +17,6 @@ alembic upgrade head
 uvicorn app.main:app --reload
 ```
 
-Swagger UI: `http://localhost:8000/docs`
+Страница доступна на: `http://localhost:8000/`
 
 

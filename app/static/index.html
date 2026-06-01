@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MosPolyFormula — Данные</title>
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body { font-family: system-ui, sans-serif; background: #0f172a; color: #e2e8f0; min-height: 100vh; }
+        header { background: #1e293b; padding: 20px 24px; border-bottom: 2px solid #334155; text-align: center; }
+        header h1 { font-size: 24px; color: #f8fafc; }
+        main { max-width: 1100px; margin: 0 auto; padding: 32px; }
+        .tabs { display: flex; gap: 4px; margin-bottom: 24px; }
+        .tab { padding: 12px 28px; background: #1e293b; border: none; color: #94a3b8; cursor: pointer; border-radius: 8px 8px 0 0; font-size: 15px; }
+        .tab.active { background: #334155; color: #f8fafc; }
+        .panel { display: none; }
+        .panel.active { display: block; }
+        table { width: 100%; border-collapse: collapse; background: #1e293b; border-radius: 8px; overflow: hidden; }
+        th { text-align: left; padding: 12px 18px; background: #334155; font-size: 14px; color: #94a3b8; }
+        td { padding: 12px 18px; border-top: 1px solid #334155; font-size: 15px; }
+        tr:hover td { background: #2d3a4d; }
+        .form-row { display: flex; gap: 8px; margin-bottom: 16px; flex-wrap: wrap; align-items: flex-end; }
+        input, select { padding: 10px 14px; background: #1e293b; border: 1px solid #475569; border-radius: 6px; color: #e2e8f0; font-size: 15px; }
+        input:focus { outline: none; border-color: #3b82f6; }
+        button { padding: 10px 18px; border: none; border-radius: 6px; cursor: pointer; font-size: 15px; }
+        .btn-add { background: #3b82f6; color: #fff; }
+        .btn-add:hover { background: #2563eb; }
+        .btn-del { background: #dc2626; color: #fff; padding: 6px 12px; font-size: 14px; }
+        .btn-del:hover { background: #b91c1c; }
+        .error { color: #f87171; font-size: 13px; margin-top: 8px; }
+        .empty { text-align: center; color: #64748b; padding: 32px; }
+    </style>
+</head>
+<body>
+    <header><h1>MosPolyFormula — Просмотр данных</h1></header>
+    <main>
+        <div class="tabs">
+            <button class="tab active" onclick="showTab('teams')">Команды</button>
+            <button class="tab" onclick="showTab('pilots')">Пилоты</button>
+            <button class="tab" onclick="showTab('cars')">Машины</button>
+        </div>
+
+        <div id="teams" class="panel active">
+            <div class="form-row">
+                <input id="team-name" placeholder="Название команды">
+                <input id="team-budget" placeholder="Бюджет" type="number" min="0" step="0.01">
+                <button class="btn-add" onclick="addTeam()">Добавить</button>
+            </div>
+            <div id="teams-error" class="error"></div>
+            <table><thead><tr><th>ID</th><th>Название</th><th>Бюджет</th><th></th></tr></thead><tbody id="teams-body"></tbody></table>
+        </div>
+
+        <div id="pilots" class="panel">
+            <div class="form-row">
+                <input id="pilot-name" placeholder="Имя пилота">
+                <input id="pilot-skill" placeholder="Мастерство (1-100)" type="number" min="1" max="100">
+                <input id="pilot-cost" placeholder="Стоимость" type="number" min="0" step="0.01">
+                <button class="btn-add" onclick="addPilot()">Добавить</button>
+            </div>
+            <div id="pilots-error" class="error"></div>
+            <table><thead><tr><th>ID</th><th>Имя</th><th>Мастерство</th><th>Стоимость</th><th></th></tr></thead><tbody id="pilots-body"></tbody></table>
+        </div>
+
+        <div id="cars" class="panel">
+            <div class="form-row">
+                <input id="car-name" placeholder="Название машины">
+                <select id="car-team"><option value="">Выберите команду</option></select>
+                <select id="car-pilot"><option value="">Выберите пилота</option></select>
+                <button class="btn-add" onclick="addCar()">Добавить</button>
+            </div>
+            <div id="cars-error" class="error"></div>
+            <table><thead><tr><th>ID</th><th>Название</th><th>Команда</th><th>Пилот</th><th></th></tr></thead><tbody id="cars-body"></tbody></table>
+        </div>
+    </main>
+
+    <script>
+        const API = '/api/v1';
+
+        function showTab(name) {
+            document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+            document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+            document.querySelector(`.tab:nth-child(${{teams:1, pilots:2, cars:3}[name]})`).classList.add('active');
+            document.getElementById(name).classList.add('active');
+            if (name === 'cars') loadCarSelects();
+        }
+
+        async function load(route, tbodyId) {
+            const resp = await fetch(`${API}/${route}/`);
+            const data = await resp.json();
+            const tbody = document.getElementById(tbodyId);
+            if (!data.length) { tbody.innerHTML = '<tr><td colspan="5" class="empty">Нет данных</td></tr>'; return; }
+            tbody.innerHTML = data.map(item => renderRow(route, item)).join('');
+        }
+
+        function renderRow(route, item) {
+            if (route === 'teams') return `<tr><td>${item.id}</td><td>${item.name}</td><td>${item.budget}</td><td><button class="btn-del" onclick="del('teams',${item.id})">×</button></td></tr>`;
+            if (route === 'pilots') return `<tr><td>${item.id}</td><td>${item.name}</td><td>${item.skill_level}</td><td>${item.cost}</td><td><button class="btn-del" onclick="del('pilots',${item.id})">×</button></td></tr>`;
+            if (route === 'cars') return `<tr><td>${item.id}</td><td>${item.name}</td><td>${item.team_name || item.team_id}</td><td>${item.pilot_name || item.pilot_id || '—'}</td><td><button class="btn-del" onclick="del('cars',${item.id})">×</button></td></tr>`;
+        }
+
+        async function del(route, id) {
+            await fetch(`${API}/${route}/${id}`, { method: 'DELETE' });
+            loadAll();
+        }
+
+        async function addTeam() {
+            const name = document.getElementById('team-name').value.trim();
+            const budget = document.getElementById('team-budget').value;
+            if (!name) return;
+            const resp = await fetch(`${API}/teams/`, {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ name, budget: budget || '0' })
+            });
+            if (!resp.ok) { document.getElementById('teams-error').textContent = 'Ошибка при добавлении'; return; }
+            document.getElementById('team-name').value = '';
+            document.getElementById('team-budget').value = '';
+            document.getElementById('teams-error').textContent = '';
+            loadAll();
+        }
+
+        async function addPilot() {
+            const name = document.getElementById('pilot-name').value.trim();
+            const skill = document.getElementById('pilot-skill').value;
+            const cost = document.getElementById('pilot-cost').value;
+            if (!name) return;
+            const resp = await fetch(`${API}/pilots/`, {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ name, skill_level: parseInt(skill) || 50, cost: cost || '0' })
+            });
+            if (!resp.ok) { document.getElementById('pilots-error').textContent = 'Ошибка при добавлении'; return; }
+            document.getElementById('pilot-name').value = '';
+            document.getElementById('pilot-skill').value = '';
+            document.getElementById('pilot-cost').value = '';
+            document.getElementById('pilots-error').textContent = '';
+            loadAll();
+        }
+
+        async function addCar() {
+            const name = document.getElementById('car-name').value.trim();
+            const team_id = document.getElementById('car-team').value;
+            const pilot_id = document.getElementById('car-pilot').value;
+            if (!name || !team_id) return;
+            const resp = await fetch(`${API}/cars/`, {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ name, team_id: parseInt(team_id), pilot_id: pilot_id ? parseInt(pilot_id) : null })
+            });
+            if (!resp.ok) { document.getElementById('cars-error').textContent = 'Ошибка при добавлении'; return; }
+            document.getElementById('car-name').value = '';
+            document.getElementById('cars-error').textContent = '';
+            loadAll();
+        }
+
+        async function loadCarSelects() {
+            const [teams, pilots] = await Promise.all([
+                fetch(`${API}/teams/`).then(r => r.json()),
+                fetch(`${API}/pilots/`).then(r => r.json())
+            ]);
+            document.getElementById('car-team').innerHTML = '<option value="">Выберите команду</option>' + teams.map(t => `<option value="${t.id}">${t.name}</option>`).join('');
+            document.getElementById('car-pilot').innerHTML = '<option value="">Выберите пилота</option>' + pilots.map(p => `<option value="${p.id}">${p.name}</option>`).join('');
+        }
+
+        function loadAll() {
+            load('teams', 'teams-body');
+            load('pilots', 'pilots-body');
+            loadCars();
+        }
+
+        async function loadCars() {
+            const [cars, teams, pilots] = await Promise.all([
+                fetch(`${API}/cars/`).then(r => r.json()),
+                fetch(`${API}/teams/`).then(r => r.json()),
+                fetch(`${API}/pilots/`).then(r => r.json())
+            ]);
+            const teamMap = Object.fromEntries(teams.map(t => [t.id, t.name]));
+            const pilotMap = Object.fromEntries(pilots.map(p => [p.id, p.name]));
+            const tbody = document.getElementById('cars-body');
+            if (!cars.length) { tbody.innerHTML = '<tr><td colspan="5" class="empty">Нет данных</td></tr>'; return; }
+            tbody.innerHTML = cars.map(c => {
+                const teamName = teamMap[c.team_id] || c.team_id;
+                const pilotName = c.pilot_id ? (pilotMap[c.pilot_id] || c.pilot_id) : '—';
+                return `<tr><td>${c.id}</td><td>${c.name}</td><td>${teamName}</td><td>${pilotName}</td><td><button class="btn-del" onclick="del('cars',${c.id})">×</button></td></tr>`;
+            }).join('');
+        }
+
+        loadAll();
+    </script>
+</body>
+</html>
