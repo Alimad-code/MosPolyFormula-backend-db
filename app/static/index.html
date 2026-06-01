@@ -38,6 +38,7 @@
             <button class="tab active" onclick="showTab('teams')">Команды</button>
             <button class="tab" onclick="showTab('pilots')">Пилоты</button>
             <button class="tab" onclick="showTab('cars')">Машины</button>
+            <button class="tab" onclick="showTab('export')">Экспорт</button>
         </div>
 
         <div id="teams" class="panel active">
@@ -61,15 +62,27 @@
             <table><thead><tr><th>ID</th><th>Имя</th><th>Мастерство</th><th>Стоимость</th><th></th></tr></thead><tbody id="pilots-body"></tbody></table>
         </div>
 
+        <div id="export" class="panel">
+            <div class="form-row">
+                <button class="btn-add" onclick="doExport()">Выгрузить данные в JSON</button>
+                <label class="btn-add" style="cursor:pointer; display:inline-flex; align-items:center;">
+                    Импорт из JSON
+                    <input type="file" accept=".json" onchange="doImport(this)" style="display:none;">
+                </label>
+            </div>
+            <div id="export-error" class="error"></div>
+            <div id="export-msg" style="color:#4ade80; font-size:14px; margin-bottom:12px;"></div>
+            <table><thead><tr><th>Файл</th><th>Размер</th><th>Создан</th><th></th></tr></thead><tbody id="exports-body"></tbody></table>
+        </div>
+
         <div id="cars" class="panel">
             <div class="form-row">
-                <input id="car-name" placeholder="Название машины">
                 <select id="car-team"><option value="">Выберите команду</option></select>
                 <select id="car-pilot"><option value="">Выберите пилота</option></select>
                 <button class="btn-add" onclick="addCar()">Добавить</button>
             </div>
             <div id="cars-error" class="error"></div>
-            <table><thead><tr><th>ID</th><th>Название</th><th>Команда</th><th>Пилот</th><th></th></tr></thead><tbody id="cars-body"></tbody></table>
+            <table><thead><tr><th>ID</th><th>Команда</th><th>Пилот</th><th></th></tr></thead><tbody id="cars-body"></tbody></table>
         </div>
     </main>
 
@@ -79,9 +92,11 @@
         function showTab(name) {
             document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
             document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
-            document.querySelector(`.tab:nth-child(${{teams:1, pilots:2, cars:3}[name]})`).classList.add('active');
+            const idx = {teams:1, pilots:2, cars:3, export:4}[name];
+            document.querySelector(`.tab:nth-child(${idx})`).classList.add('active');
             document.getElementById(name).classList.add('active');
             if (name === 'cars') loadCarSelects();
+            if (name === 'export') loadExports();
         }
 
         async function load(route, tbodyId) {
@@ -95,7 +110,7 @@
         function renderRow(route, item) {
             if (route === 'teams') return `<tr><td>${item.id}</td><td>${item.name}</td><td>${item.budget}</td><td><button class="btn-del" onclick="del('teams',${item.id})">×</button></td></tr>`;
             if (route === 'pilots') return `<tr><td>${item.id}</td><td>${item.name}</td><td>${item.skill_level}</td><td>${item.cost}</td><td><button class="btn-del" onclick="del('pilots',${item.id})">×</button></td></tr>`;
-            if (route === 'cars') return `<tr><td>${item.id}</td><td>${item.name}</td><td>${item.team_name || item.team_id}</td><td>${item.pilot_name || item.pilot_id || '—'}</td><td><button class="btn-del" onclick="del('cars',${item.id})">×</button></td></tr>`;
+            if (route === 'cars') return `<tr><td>${item.id}</td><td>${item.team_name || item.team_id}</td><td>${item.pilot_name || item.pilot_id || '—'}</td><td><button class="btn-del" onclick="del('cars',${item.id})">×</button></td></tr>`;
         }
 
         async function del(route, id) {
@@ -136,27 +151,36 @@
         }
 
         async function addCar() {
-            const name = document.getElementById('car-name').value.trim();
             const team_id = document.getElementById('car-team').value;
             const pilot_id = document.getElementById('car-pilot').value;
-            if (!name || !team_id) return;
+            if (!team_id) return;
             const resp = await fetch(`${API}/cars/`, {
                 method: 'POST', headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ name, team_id: parseInt(team_id), pilot_id: pilot_id ? parseInt(pilot_id) : null })
+                body: JSON.stringify({ team_id: parseInt(team_id), pilot_id: pilot_id ? parseInt(pilot_id) : null })
             });
             if (!resp.ok) { document.getElementById('cars-error').textContent = 'Ошибка при добавлении'; return; }
-            document.getElementById('car-name').value = '';
             document.getElementById('cars-error').textContent = '';
             loadAll();
         }
 
         async function loadCarSelects() {
-            const [teams, pilots] = await Promise.all([
+            const [teams, pilots, cars] = await Promise.all([
                 fetch(`${API}/teams/`).then(r => r.json()),
-                fetch(`${API}/pilots/`).then(r => r.json())
+                fetch(`${API}/pilots/`).then(r => r.json()),
+                fetch(`${API}/cars/`).then(r => r.json())
             ]);
-            document.getElementById('car-team').innerHTML = '<option value="">Выберите команду</option>' + teams.map(t => `<option value="${t.id}">${t.name}</option>`).join('');
-            document.getElementById('car-pilot').innerHTML = '<option value="">Выберите пилота</option>' + pilots.map(p => `<option value="${p.id}">${p.name}</option>`).join('');
+
+            const teamCounts = {};
+            const usedPilots = new Set();
+            cars.forEach(c => {
+                teamCounts[c.team_id] = (teamCounts[c.team_id] || 0) + 1;
+                if (c.pilot_id) usedPilots.add(c.pilot_id);
+            });
+
+            document.getElementById('car-team').innerHTML = '<option value="">Выберите команду</option>' +
+                teams.filter(t => (teamCounts[t.id] || 0) < 2).map(t => `<option value="${t.id}">${t.name}</option>`).join('');
+            document.getElementById('car-pilot').innerHTML = '<option value="">Выберите пилота</option>' +
+                pilots.filter(p => !usedPilots.has(p.id)).map(p => `<option value="${p.id}">${p.name}</option>`).join('');
         }
 
         function loadAll() {
@@ -178,11 +202,74 @@
             tbody.innerHTML = cars.map(c => {
                 const teamName = teamMap[c.team_id] || c.team_id;
                 const pilotName = c.pilot_id ? (pilotMap[c.pilot_id] || c.pilot_id) : '—';
-                return `<tr><td>${c.id}</td><td>${c.name}</td><td>${teamName}</td><td>${pilotName}</td><td><button class="btn-del" onclick="del('cars',${c.id})">×</button></td></tr>`;
+                return `<tr><td>${c.id}</td><td>${teamName}</td><td>${pilotName}</td><td><button class="btn-del" onclick="del('cars',${c.id})">×</button></td></tr>`;
             }).join('');
         }
 
         loadAll();
+
+        async function doExport() {
+            const resp = await fetch(`${API}/export/`);
+            const data = await resp.json();
+            document.getElementById('export-msg').textContent = data.message + ' Файл: ' + data.filename;
+            document.getElementById('export-error').textContent = '';
+            loadExports();
+        }
+
+        async function doImport(input) {
+            const file = input.files[0];
+            if (!file) return;
+            const formData = new FormData();
+            formData.append('file', file);
+            const resp = await fetch(`${API}/export/import`, { method: 'POST', body: formData });
+            if (!resp.ok) {
+                const err = await resp.json();
+                document.getElementById('export-error').textContent = err.message || 'Ошибка импорта';
+                return;
+            }
+            const result = await resp.json();
+            document.getElementById('export-msg').textContent =
+                `Импортировано: команд ${result.created.teams} (обновлено ${result.updated.teams}), ` +
+                `пилотов ${result.created.pilots} (обновлено ${result.updated.pilots}), ` +
+                `машин ${result.created.cars}`;
+            document.getElementById('export-error').textContent = '';
+            input.value = '';
+            loadAll();
+            loadExports();
+        }
+
+        async function deleteExport(filename) {
+            await fetch(`${API}/export/files/${filename}`, { method: 'DELETE' });
+            loadExports();
+        }
+
+        async function loadExport(filename) {
+            const resp = await fetch(`${API}/export/import/${filename}`, { method: 'POST' });
+            if (!resp.ok) {
+                document.getElementById('export-error').textContent = 'Ошибка загрузки';
+                return;
+            }
+            const result = await resp.json();
+            document.getElementById('export-msg').textContent =
+                `Загружено: команд ${result.created.teams} (обновлено ${result.updated.teams}), ` +
+                `пилотов ${result.created.pilots} (обновлено ${result.updated.pilots}), ` +
+                `машин ${result.created.cars}`;
+            document.getElementById('export-error').textContent = '';
+            loadAll();
+        }
+
+        async function loadExports() {
+            const resp = await fetch(`${API}/export/files`);
+            const files = await resp.json();
+            const tbody = document.getElementById('exports-body');
+            if (!files.length) { tbody.innerHTML = '<tr><td colspan="4" class="empty">Нет файлов экспорта</td></tr>'; return; }
+            tbody.innerHTML = files.map(f => {
+                const size = f.size < 1024 ? f.size + ' B' : (f.size / 1024).toFixed(1) + ' KB';
+                return `<tr><td>${f.filename}</td><td>${size}</td><td>${f.created_at.slice(0,19).replace('T',' ')}</td>
+                    <td><button class="btn-add" onclick="loadExport('${f.filename}')">Загрузить</button>
+                    <button class="btn-del" onclick="deleteExport('${f.filename}')">×</button></td></tr>`;
+            }).join('');
+        }
     </script>
 </body>
 </html>
